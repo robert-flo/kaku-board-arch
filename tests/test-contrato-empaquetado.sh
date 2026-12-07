@@ -23,11 +23,43 @@ die() {
   exit 1
 }
 
+read_pkgver() {
+  awk -F= '/^pkgver=/{print $2; exit}' "$1"
+}
+
 assert_srcinfo_entry() {
   local key="$1"
   local expected="$2"
   grep -qxF $'\t'"${key} = ${expected}" "$SRCINFO" \
     || die ".SRCINFO no declara '${key} = ${expected}'"
+}
+
+assert_installed_layout() {
+  local root="$1"
+  local ctx="$2"
+  local desktop_file="$root/usr/share/applications/io.github.kaku.Board.desktop"
+
+  [[ -x "$root/usr/bin/kaku-board" ]] \
+    || die "${ctx}: falta /usr/bin/kaku-board ejecutable"
+  [[ -f "$desktop_file" ]] \
+    || die "${ctx}: falta /usr/share/applications/io.github.kaku.Board.desktop"
+  grep -qxF "Exec=/usr/bin/kaku-board" "$desktop_file" \
+    || die "${ctx}: .desktop sin Exec=/usr/bin/kaku-board"
+  grep -qxF "Icon=io.github.kaku.Board" "$desktop_file" \
+    || die "${ctx}: .desktop sin Icon=io.github.kaku.Board"
+  grep -qxF "StartupWMClass=io.github.kaku.Board" "$desktop_file" \
+    || die "${ctx}: .desktop sin StartupWMClass=io.github.kaku.Board"
+  if grep -qF '/home/' "$desktop_file"; then
+    die "${ctx}: .desktop contiene ruta de /home/"
+  fi
+  [[ -s "$root/usr/share/icons/hicolor/256x256/apps/io.github.kaku.Board.png" ]] \
+    || die "${ctx}: falta ícono 256x256"
+  [[ -s "$root/usr/share/icons/hicolor/48x48/apps/io.github.kaku.Board.png" ]] \
+    || die "${ctx}: falta ícono 48x48"
+  [[ -f "$root/usr/share/licenses/kaku-board/LICENSE" ]] \
+    || die "${ctx}: falta licencia MIT en /usr/share/licenses/kaku-board/LICENSE"
+  [[ -f "$root/usr/share/licenses/kaku-board/Inter-LICENSE.txt" ]] \
+    || die "${ctx}: falta licencia Inter OFL en /usr/share/licenses/kaku-board/Inter-LICENSE.txt"
 }
 
 test_metadata_and_srcinfo_contract() {
@@ -49,7 +81,7 @@ test_metadata_and_srcinfo_contract() {
   grep -qF 'DESTDIR="${pkgdir}" PREFIX=/usr' "$PKGBUILD" \
     || die "package() debe invocar el instalador con DESTDIR=\"\${pkgdir}\" PREFIX=/usr"
 
-  pkgver="$(awk -F= '/^pkgver=/{print $2; exit}' "$PKGBUILD")"
+  pkgver="$(read_pkgver "$PKGBUILD")"
   [[ $pkgver =~ ^[0-9]+([.][0-9]+)*$ ]] \
     || die "pkgver inválido en PKGBUILD: ${pkgver:-<vacío>}"
 
@@ -105,20 +137,19 @@ test_update_package_compatibility() {
   ARCHIVE_SHA256="$new_sha" \
     bash "$update_script" >/dev/null
 
-  updated_ver="$(awk -F= '/^pkgver=/{print $2; exit}' "$tmp_dir/PKGBUILD")"
+  updated_ver="$(read_pkgver "$tmp_dir/PKGBUILD")"
   updated_sha="$(grep -oE '[0-9a-f]{64}' "$tmp_dir/PKGBUILD" | head -n 1)"
   [[ $updated_ver == "9.9.9" ]] || die "update_package.sh no actualizó pkgver (obtenido: $updated_ver)"
   [[ $updated_sha == "$new_sha" ]] || die "update_package.sh no actualizó sha256sums"
 }
 
 test_package_function_staging() {
-  local tmp_dir src_root pkg_root desktop_file
+  local tmp_dir pkgver src_root pkg_root
   tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/kaku-board-arch-stage.XXXXXX")"
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp_dir'" RETURN
 
-  local pkgver
-  pkgver="$(awk -F= '/^pkgver=/{print $2; exit}' "$PKGBUILD")"
+  pkgver="$(read_pkgver "$PKGBUILD")"
   src_root="$tmp_dir/src/kaku-board-${pkgver}"
   pkg_root="$tmp_dir/pkg"
   mkdir -p "$src_root/linux/fonts" "$pkg_root"
@@ -165,29 +196,12 @@ EOF
     package
   )
 
-  [[ -x "$pkg_root/usr/bin/kaku-board" ]] \
-    || die "package() no instaló /usr/bin/kaku-board ejecutable"
-  desktop_file="$pkg_root/usr/share/applications/io.github.kaku.Board.desktop"
-  [[ -f "$desktop_file" ]] || die "package() no instaló io.github.kaku.Board.desktop"
-  grep -qxF "Exec=/usr/bin/kaku-board" "$desktop_file" \
-    || die ".desktop no apunta a Exec=/usr/bin/kaku-board"
-  grep -qxF "Icon=io.github.kaku.Board" "$desktop_file" \
-    || die ".desktop no declara Icon=io.github.kaku.Board"
-  grep -qxF "StartupWMClass=io.github.kaku.Board" "$desktop_file" \
-    || die ".desktop no declara StartupWMClass=io.github.kaku.Board"
-  [[ -f "$pkg_root/usr/share/icons/hicolor/256x256/apps/io.github.kaku.Board.png" ]] \
-    || die "falta ícono 256x256"
-  [[ -f "$pkg_root/usr/share/icons/hicolor/48x48/apps/io.github.kaku.Board.png" ]] \
-    || die "falta ícono 48x48"
-  [[ -f "$pkg_root/usr/share/licenses/kaku-board/LICENSE" ]] \
-    || die "falta licencia MIT en /usr/share/licenses/kaku-board/LICENSE"
-  [[ -f "$pkg_root/usr/share/licenses/kaku-board/Inter-LICENSE.txt" ]] \
-    || die "falta licencia Inter OFL en /usr/share/licenses/kaku-board/Inter-LICENSE.txt"
+  assert_installed_layout "$pkg_root" "package()"
 }
 
 verify_built_pkg_artifact() {
   local pkg_file="$1"
-  local tmp_dir desktop_file icon256 icon48
+  local tmp_dir icon256 icon48 icon256_info icon48_info
 
   [[ -f "$pkg_file" ]] || die "artefacto no encontrado: $pkg_file"
   command -v bsdtar >/dev/null 2>&1 || die "bsdtar es requerido para inspeccionar $pkg_file"
@@ -198,31 +212,19 @@ verify_built_pkg_artifact() {
 
   bsdtar -xf "$pkg_file" -C "$tmp_dir"
 
-  [[ -x "$tmp_dir/usr/bin/kaku-board" && -s "$tmp_dir/usr/bin/kaku-board" ]] \
-    || die "artefacto sin /usr/bin/kaku-board ejecutable y no vacío"
-
-  desktop_file="$tmp_dir/usr/share/applications/io.github.kaku.Board.desktop"
-  [[ -f "$desktop_file" ]] || die "artefacto sin $desktop_file"
-  grep -qxF "Exec=/usr/bin/kaku-board" "$desktop_file" \
-    || die "artefacto: .desktop sin Exec=/usr/bin/kaku-board"
-  grep -qxF "Icon=io.github.kaku.Board" "$desktop_file" \
-    || die "artefacto: .desktop sin Icon=io.github.kaku.Board"
-  grep -qxF "StartupWMClass=io.github.kaku.Board" "$desktop_file" \
-    || die "artefacto: .desktop sin StartupWMClass=io.github.kaku.Board"
-  if grep -qF '/home/' "$desktop_file"; then
-    die "artefacto: .desktop contiene ruta de /home/"
-  fi
+  assert_installed_layout "$tmp_dir" "artefacto"
+  [[ -s "$tmp_dir/usr/bin/kaku-board" ]] || die "artefacto: /usr/bin/kaku-board está vacío"
 
   icon256="$tmp_dir/usr/share/icons/hicolor/256x256/apps/io.github.kaku.Board.png"
   icon48="$tmp_dir/usr/share/icons/hicolor/48x48/apps/io.github.kaku.Board.png"
-  [[ -s "$icon256" ]] || die "artefacto sin ícono 256x256"
-  [[ -s "$icon48" ]] || die "artefacto sin ícono 48x48"
 
   if command -v file >/dev/null 2>&1; then
-    file "$icon256" | grep -q 'PNG image data, 256 x 256' \
-      || die "ícono 256x256 no es un PNG de 256x256: $(file "$icon256")"
-    file "$icon48" | grep -q 'PNG image data, 48 x 48' \
-      || die "ícono 48x48 no es un PNG de 48x48: $(file "$icon48")"
+    icon256_info="$(file "$icon256")"
+    grep -q 'PNG image data, 256 x 256' <<< "$icon256_info" \
+      || die "ícono 256x256 no es un PNG de 256x256: $icon256_info"
+    icon48_info="$(file "$icon48")"
+    grep -q 'PNG image data, 48 x 48' <<< "$icon48_info" \
+      || die "ícono 48x48 no es un PNG de 48x48: $icon48_info"
   fi
 
   grep -q 'MIT License' "$tmp_dir/usr/share/licenses/kaku-board/LICENSE" \
@@ -255,7 +257,7 @@ main() {
   test_package_function_staging
 
   local pkg_file
-  pkg_file="$(resolve_pkg_file || true)"
+  pkg_file="$(resolve_pkg_file)"
   if [[ -n "$pkg_file" ]]; then
     verify_built_pkg_artifact "$pkg_file"
   fi
