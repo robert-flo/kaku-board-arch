@@ -1,0 +1,209 @@
+# Lo manda robert-flo/pj-template-arch (plantillas/hijo/workflows/update-upstream.yml); no lo
+# edites en el hijo: ./pa lo regenera con la fuente y el pkgname de paquete.yml.
+# T3 (issue #11): ciclo completo: check + update + build + install-test + artifact + commit.
+# El cron 25 6 * * * publica automáticamente si encontró un cambio. El workflow_dispatch NO
+# publica por defecto: con inputs.publish=true publica al canal (inputs.channel permite uno
+# alternativo, p. ej. testing) y con inputs.force=true recompila y sube pkgrel aunque upstream
+# no haya cambiado. La publicación usa scripts/publicar.sh (toolkit de omarchy-pkgs).
+name: Update package from upstream release
+
+on:
+  schedule:
+    - cron: "25 6 * * *"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publicar al canal al terminar (además del cron)"
+        type: boolean
+        default: false
+      force:
+        description: "Compilar y publicar aunque upstream no haya cambiado (sube pkgrel)"
+        type: boolean
+        default: false
+      channel:
+        description: "Canal destino opcional (ej. testing). Vacío = el de paquete.yml"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-upstream-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: "kaku-app/kaku-board"
+
+jobs:
+  update:
+    name: Check, build, install-test, and publish the package
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      # archlinux:base-devel no trae git. Si checkout corre antes de instalarlo,
+      # actions/checkout descarga un ZIP sin .git y el commit final es imposible.
+      - name: Install git for checkout
+        run: |
+          set -Eeuo pipefail
+          pacman -Syu --noconfirm --needed git
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install automation tooling
+        run: |
+          set -Eeuo pipefail
+          # rclone/gnupg/openssh los pide scripts/publicar.sh; solo se usan en el run del cron.
+          pacman -Syu --noconfirm --needed curl github-cli jq rclone gnupg openssh
+
+      - name: "Check latest stable release of kaku-board"
+        id: check
+        env:
+          # El github.token no cruza repos: para la fuente privada de un hijo
+          # (ravn-home-common) hace falta el PAT del runbook cargado en
+          # PJ_TEMPLATE_TOKEN; si no está, se degrada al github.token (issue #15).
+          GH_TOKEN: ${{ secrets.PJ_TEMPLATE_TOKEN || github.token }}
+        run: |
+          set -Eeuo pipefail
+          chmod +x scripts/*.sh
+          scripts/check_upstream.sh
+
+      - name: Report unchanged package
+        if: steps.check.outputs.changed != 'true' && !inputs.force
+        run: |
+          if [ "${{ steps.check.outputs.sin_tags }}" = "true" ]; then
+            echo "La fuente no tiene tags estables todavía: nada que actualizar ni publicar."
+          else
+            echo "PKGBUILD already matches upstream ${{ steps.check.outputs.upstream_tag }}."
+          fi
+
+      - name: Update PKGBUILD
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        id: update
+        env:
+          UPSTREAM_VERSION: ${{ steps.check.outputs.upstream_version }}
+          ARCHIVE_SHA256: ${{ steps.check.outputs.archive_sha256 }}
+        run: |
+          set -Eeuo pipefail
+          scripts/update_package.sh
+
+      - name: Create non-root package builder
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        run: |
+          set -Eeuo pipefail
+          useradd --create-home builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: Regenerate .SRCINFO
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        run: |
+          set -Eeuo pipefail
+          su builder --shell /bin/bash --command \
+            "cd '$GITHUB_WORKSPACE' && makepkg --printsrcinfo > .SRCINFO"
+
+      - name: Install build dependencies
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        run: |
+          set -Eeuo pipefail
+          if [[ ! -f .SRCINFO ]]; then
+            echo "No encuentro .SRCINFO para resolver makedepends." >&2
+            exit 1
+          fi
+          arch="$(uname -m)"
+          mapfile -t makedeps < <(
+            awk -v arch="$arch" '
+              BEGIN { target = "makedepends_" arch }
+              {
+                line = $0
+                sub(/^[[:space:]]+/, "", line)
+                sub(/[[:space:]]+$/, "", line)
+                pos = index(line, "=")
+                if (pos == 0) next
+                key = substr(line, 1, pos - 1)
+                sub(/[[:space:]]+$/, "", key)
+                if (key != "makedepends" && key != target) next
+                val = substr(line, pos + 1)
+                sub(/^[[:space:]]+/, "", val)
+                sub(/[<>=].*$/, "", val)
+                sub(/[[:space:]]+$/, "", val)
+                if (val != "" && !seen[val]++) print val
+              }
+            ' .SRCINFO
+          )
+          if (( ${#makedeps[@]} == 0 )); then
+            echo "No makedepends declared in .SRCINFO; skipping."
+            exit 0
+          fi
+          pacman -S --noconfirm --needed "${makedeps[@]}"
+
+      - name: Build package
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        run: |
+          set -Eeuo pipefail
+          su builder --shell /bin/bash --command \
+            "cd '$GITHUB_WORKSPACE' && makepkg --force --nodeps --noconfirm"
+
+      - name: Install-test the built package
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        run: |
+          set -Eeuo pipefail
+          pkg_files=( ./*.pkg.tar.zst )
+          if (( ${#pkg_files[@]} != 1 )) || [[ ! -e "${pkg_files[0]}" ]]; then
+            echo "esperaba exactamente un .pkg.tar.zst construido" >&2
+            exit 1
+          fi
+          # makepkg construyó --nodeps: herdr y sus pares viven en [omarchy-personal], no en los
+          # repos oficiales. Instalar igual y verificar el registro de pacman, como el patrón.
+          pacman -U --noconfirm --nodeps --nodeps "${pkg_files[0]}"
+          pacman -Q "kaku-board"
+
+      - name: Upload package artifact
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        uses: actions/upload-artifact@v4
+        with:
+          name: "kaku-board-${{ steps.update.outputs.pkgver }}-${{ steps.update.outputs.pkgrel }}"
+          if-no-files-found: error
+          path: "*.pkg.tar.zst"
+
+      - name: Commit package metadata
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        env:
+          PKGVER: ${{ steps.update.outputs.pkgver }}
+          PKGREL: ${{ steps.update.outputs.pkgrel }}
+        run: |
+          set -Eeuo pipefail
+          # El step corre como root dentro del contenedor y el workspace es
+          # propiedad de builder; usar -C evita depender del cwd del runner.
+          git -C "$GITHUB_WORKSPACE" config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" add PKGBUILD .SRCINFO
+
+          if git -C "$GITHUB_WORKSPACE" diff --cached --quiet; then
+            echo "No package metadata changed."
+            exit 0
+          fi
+
+          git -C "$GITHUB_WORKSPACE" -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "chore: update package to v${PKGVER}-${PKGREL}"
+          git -C "$GITHUB_WORKSPACE" pull --rebase origin "$GITHUB_REF_NAME"
+          git -C "$GITHUB_WORKSPACE" push origin "HEAD:$GITHUB_REF_NAME"
+
+      - name: Publish to the package channel
+        # El cron publica solo; el dispatch publica únicamente con inputs.publish=true.
+        # inputs.force permite publicar una recompilación sin cambio de upstream.
+        # La aserción estática de tests/test-publicar.sh mira esta condición exacta.
+        if: (github.event_name == 'schedule' || inputs.publish) && (steps.check.outputs.changed == 'true' || inputs.force)
+        env:
+          CANAL: ${{ inputs.channel }}
+          SSH_DEPLOY_KEY: ${{ secrets.SSH_DEPLOY_KEY }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -Eeuo pipefail
+          scripts/publicar.sh ./*.pkg.tar.zst
