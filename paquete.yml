@@ -1,0 +1,6 @@
+# Config del hijo en modo dependencia (schema/paquete.schema.json de pj-template-arch valida).
+# template_ref es el SHA de robert-flo/pj-template-arch del que este repo depende.
+pkgname: "kaku-board"
+fuente: "kaku-app/kaku-board"
+canal: "stable"
+template_ref: "0ed5a65056810a366a479e151d3e54ca8c0239ce"
