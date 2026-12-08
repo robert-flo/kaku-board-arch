@@ -2,7 +2,7 @@
 
 pkgname=kaku-board
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Tablero de carriles KakuBoard (GTK 4 y núcleo Rust, GUI y CLI)'
 arch=('x86_64')
 url='https://github.com/kaku-app/kaku-board'
