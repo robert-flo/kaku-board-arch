@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  UPSTREAM_REPO: "robert-flo/kaku-board"
+  UPSTREAM_REPO: "kaku-app/kaku-board"
 
 jobs:
   update:

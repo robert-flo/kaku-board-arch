@@ -1,6 +1,6 @@
 # kaku-board-arch
 
-Paquete Arch de [`kaku-board`](https://github.com/robert-flo/kaku-board) (marca **革 | kaku**):
+Paquete Arch de [`kaku-board`](https://github.com/kaku-app/kaku-board) (marca **革 | kaku**):
 compila la aplicación Linux (GTK 4 y núcleo Rust) desde el tarball inmutable de cada tag estable
 y la instala a nivel de sistema para uso multiusuario (GUI y CLI).
 
@@ -28,10 +28,10 @@ estación de trabajo.
 
 Este repo es un hijo en modo dependencia de
 [`robert-flo/pj-template-arch`](https://github.com/robert-flo/pj-template-arch) (`paquete.yml`
-apunta a `robert-flo/kaku-board`, canal `stable`):
+apunta a `kaku-app/kaku-board`, canal `stable`):
 
 1. `PKGBUILD` descarga el tarball del tag estable
-   (`https://github.com/robert-flo/kaku-board/archive/refs/tags/v${pkgver}.tar.gz`) y verifica su
+   (`https://github.com/kaku-app/kaku-board/archive/refs/tags/v${pkgver}.tar.gz`) y verifica su
    `sha256sums`.
 2. El cron diario de `.github/workflows/update-upstream.yml` compara el último tag estable contra
    `PKGBUILD`, actualiza `pkgver`/`sha256sums`, regenera `.SRCINFO`, instala `makedepends`,

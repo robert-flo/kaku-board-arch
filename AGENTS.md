@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Hijo `-arch` de [pj-template-arch](https://github.com/robert-flo/pj-template-arch) en modo
-dependencia: `paquete.yml` declara el paquete (`kaku-board`, fuente `robert-flo/kaku-board`,
+dependencia: `paquete.yml` declara el paquete (`kaku-board`, fuente `kaku-app/kaku-board`,
 canal `stable`) y el SHA de la plantilla (`template_ref`).
 
 ## Qué es propio y qué se genera
