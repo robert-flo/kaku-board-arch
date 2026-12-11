@@ -1,7 +1,7 @@
 pkgbase = kaku-board
 	pkgdesc = Tablero de carriles KakuBoard (GTK 4 y núcleo Rust, GUI y CLI)
 	pkgver = 0.2.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/kaku-app/kaku-board
 	arch = x86_64
 	license = MIT
