@@ -72,8 +72,8 @@ test_metadata_and_srcinfo_contract() {
     || die "PKGBUILD debe declarar pkgname=kaku-board"
   grep -qxF "arch=('x86_64')" "$PKGBUILD" \
     || die "PKGBUILD debe declarar arch=('x86_64')"
-  grep -qxF "url='https://github.com/kaku-app/kaku-board'" "$PKGBUILD" \
-    || die "PKGBUILD no apunta a kaku-app/kaku-board"
+  grep -qxF "url='https://github.com/robert-flo/kaku-board'" "$PKGBUILD" \
+    || die "PKGBUILD no apunta a robert-flo/kaku-board"
   grep -qxF 'source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")' "$PKGBUILD" \
     || die "PKGBUILD no ancla la fuente al tarball del tag estable v\${pkgver}"
   grep -qF "cargo build --release --locked" "$PKGBUILD" \

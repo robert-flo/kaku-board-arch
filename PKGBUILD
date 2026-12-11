@@ -1,11 +1,11 @@
 # Maintainer: Roberto Flores <25asab015@ujmd.edu.sv>
 
 pkgname=kaku-board
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Tablero de carriles KakuBoard (GTK 4 y núcleo Rust, GUI y CLI)'
 arch=('x86_64')
-url='https://github.com/kaku-app/kaku-board'
+url='https://github.com/robert-flo/kaku-board'
 license=('MIT' 'OFL-1.1')
 # !debug evita un paquete -debug extra; !lto evita inyectar -flto=auto de gcc en libsqlite3-sys (incompatible con ld.lld de Rust).
 options=('!debug' '!lto')
@@ -13,7 +13,7 @@ depends=('gtk4')
 makedepends=('rust' 'cargo' 'gtk4' 'pkgconf')
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=(
-  'b5a2f7fb7abf05d340595fe20642ea3704d126616decbc15465b28605484a101'
+  '09c8aabce7cd2173c687610acd38b4bb1b4a234110f8fbff09a72c291de2f28b'
 )
 
 build() {
